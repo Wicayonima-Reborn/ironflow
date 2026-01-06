@@ -14,14 +14,16 @@ type MemoryQueue struct {
 	mu     sync.Mutex
 	closed bool
 
-	items []job.Job
+	items  []job.Job
 	notify chan struct{}
+	done   chan struct{}
 }
 
 func NewMemoryQueue() *MemoryQueue {
 	return &MemoryQueue{
 		items:  make([]job.Job, 0),
 		notify: make(chan struct{}, 1),
+		done:   make(chan struct{}),
 	}
 }
 
@@ -29,6 +31,8 @@ func (q *MemoryQueue) Enqueue(ctx context.Context, j job.Job) error {
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
+	case <-q.done:
+		return ErrQueueClosed
 	default:
 	}
 
@@ -41,7 +45,6 @@ func (q *MemoryQueue) Enqueue(ctx context.Context, j job.Job) error {
 
 	q.items = append(q.items, j)
 
-	// non-blocking notify
 	select {
 	case q.notify <- struct{}{}:
 	default:
@@ -71,6 +74,8 @@ func (q *MemoryQueue) Dequeue(ctx context.Context) (job.Job, error) {
 		select {
 		case <-ctx.Done():
 			return job.Job{}, ctx.Err()
+		case <-q.done:
+			return job.Job{}, ErrQueueClosed
 		case <-q.notify:
 		}
 	}
@@ -91,6 +96,6 @@ func (q *MemoryQueue) Close() error {
 	}
 
 	q.closed = true
-	close(q.notify)
+	close(q.done)
 	return nil
 }
